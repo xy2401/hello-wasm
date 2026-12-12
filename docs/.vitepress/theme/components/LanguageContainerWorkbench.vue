@@ -54,6 +54,8 @@ let fitAddon: FitAddon | undefined
 let resizeObserver: ResizeObserver | undefined
 let worker: Worker | undefined
 let ttyServer: { start(worker: Worker): void; stop?(): void } | undefined
+let runtimeController: AbortController | undefined
+let metadataController: AbortController | undefined
 
 const actionLabel = computed(() => {
   if (status.value === 'downloading') return `正在下载 · ${progress.value}%`
@@ -98,14 +100,15 @@ async function verifyChunk(buffer: ArrayBuffer, expected?: string) {
   if (actual !== expected) throw new Error('运行时分片哈希校验失败。')
 }
 
-async function fetchManifest(url: string) {
+async function fetchManifest(url: string, signal?: AbortSignal) {
   try {
-    const response = await fetch(url)
+    const response = await fetch(url, { signal })
     if (response.status === 404) return undefined
     if (!response.ok) throw new Error(`运行时清单请求失败（HTTP ${response.status}）。`)
     if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('运行时清单响应不是 JSON。')
     try { return await response.json() as RuntimeManifest } catch { throw new Error('运行时清单 JSON 已损坏。') }
   } catch (error) {
+    if (signal?.aborted) throw error
     if (error instanceof Error && error.message.startsWith('运行时')) throw error
     throw new Error('无法访问 Hello WASM 运行时资产；请检查本地服务或部署状态。')
   }
@@ -122,12 +125,12 @@ function loadScript(url: string) {
   })
 }
 
-async function loadRuntime(manifest: RuntimeManifest, assetBase: string) {
+async function loadRuntime(manifest: RuntimeManifest, assetBase: string, signal: AbortSignal) {
   const buffers: ArrayBuffer[] = new Array(manifest.chunks.length)
   let completed = 0
   await Promise.all(manifest.chunks.map(async (chunk, index) => {
     const assetUrl = `${assetBase}/${chunk.filename}?sha256=${chunk.sha256.slice(0, 12)}`
-    const response = await fetch(assetUrl)
+    const response = await fetch(assetUrl, { signal })
     if (!response.ok) throw new Error(`分片 ${chunk.filename} 下载失败（${response.status}）`)
     const compressed = await response.arrayBuffer()
     if (chunk.compressedSize !== undefined && compressed.byteLength !== chunk.compressedSize) throw new Error(`分片 ${chunk.filename} 压缩体积与清单不一致。`)
@@ -135,7 +138,7 @@ async function loadRuntime(manifest: RuntimeManifest, assetBase: string) {
     buffers[index] = await decompress(compressed)
     if (chunk.rawSize !== undefined && buffers[index].byteLength !== chunk.rawSize) throw new Error(`分片 ${chunk.filename} 解压体积与清单不一致。`)
     completed += 1
-    progress.value = Math.round(completed / manifest.chunks.length * 100)
+    if (!signal.aborted) progress.value = Math.round(completed / manifest.chunks.length * 100)
   }))
   const size = buffers.reduce((total, buffer) => total + buffer.byteLength, 0)
   const result = new Uint8Array(size)
@@ -148,6 +151,8 @@ async function loadRuntime(manifest: RuntimeManifest, assetBase: string) {
 }
 
 function stopRuntime() {
+  runtimeController?.abort()
+  runtimeController = undefined
   worker?.terminate()
   worker = undefined
   ttyServer?.stop?.()
@@ -156,8 +161,10 @@ function stopRuntime() {
 
 async function startRuntime() {
   if (!runtime.value.supported) return
+  stopRuntime()
+  const controller = new AbortController()
+  runtimeController = controller
   try {
-    stopRuntime()
     errorText.value = ''
     progress.value = 0
     status.value = 'downloading'
@@ -168,7 +175,8 @@ async function startRuntime() {
 
     const baseUrl = import.meta.env.BASE_URL || '/'
     const assetBase = `${baseUrl}runtime/lang/${runtime.value.assetId}/riscv64`
-    const manifest = await fetchManifest(`${assetBase}/manifest.json`)
+    const manifest = await fetchManifest(`${assetBase}/manifest.json`, controller.signal)
+    if (controller.signal.aborted) return
     if (!manifest) {
       status.value = 'unavailable'
       message.value = 'RISC-V 64 运行时尚未由 GitHub Actions 构建。'
@@ -177,10 +185,12 @@ async function startRuntime() {
     }
     if (manifest.schemaVersion !== 1) throw new Error(`不支持的运行时清单版本：${manifest.schemaVersion}`)
     await loadScript(`${baseUrl}runtime/engine/xterm-pty.js`)
+    if (controller.signal.aborted) return
     if (manifest.targetArch !== 'riscv64') throw new Error(`拒绝加载非 RISC-V 64 资产：${manifest.targetArch}`)
     if (manifest.runtimeId !== `lang/${runtime.value.assetId}`) throw new Error(`运行时目录不匹配：${manifest.runtimeId}`)
     message.value = `正在并发下载 ${manifest.chunks.length} 个分片…`
-    const wasm = await loadRuntime(manifest, assetBase)
+    const wasm = await loadRuntime(manifest, assetBase, controller.signal)
+    if (controller.signal.aborted) return
     if (!WebAssembly.validate(wasm)) throw new Error('WebAssembly 运行时完整性校验失败。')
 
     status.value = 'initializing'
@@ -213,6 +223,7 @@ async function startRuntime() {
     ttyServer = new TtyServer(slave)
     ttyServer.start(worker)
   } catch (error) {
+    if (controller.signal.aborted) return
     throwRuntimeError(error)
   }
 }
@@ -234,9 +245,11 @@ function clearTerminal() { terminal?.clear() }
 
 onMounted(async () => {
   if (!runtime.value.supported) return
+  metadataController = new AbortController()
   try {
     const baseUrl = import.meta.env.BASE_URL || '/'
-    const manifest = await fetchManifest(`${baseUrl}runtime/lang/${runtime.value.assetId}/riscv64/manifest.json`)
+    const manifest = await fetchManifest(`${baseUrl}runtime/lang/${runtime.value.assetId}/riscv64/manifest.json`, metadataController.signal)
+    if (metadataController.signal.aborted) return
     if (!manifest) {
       chunkDisplay.value = '尚未构建'
       return
@@ -249,10 +262,14 @@ onMounted(async () => {
     chunkDisplay.value = `${manifest.chunks.length} 个分片 · ${(compressed / 1024 / 1024).toFixed(1)} MB`
     runtimeVersion.value = manifest.runtimeVersion
     systemVersion.value = manifest.systemVersion
-  } catch { chunkDisplay.value = '清单读取失败' }
+  } catch {
+    if (!metadataController?.signal.aborted) chunkDisplay.value = '清单读取失败'
+  }
 })
 
 onBeforeUnmount(() => {
+  metadataController?.abort()
+  metadataController = undefined
   stopRuntime()
   resizeObserver?.disconnect()
   terminal?.dispose()

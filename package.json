@@ -12,7 +12,8 @@
     "docs:preview": "vitepress preview docs --host 127.0.0.1 --port 24044 --strictPort",
     "report:runtimes": "node scripts/report-runtime-sizes.js",
     "check:runtimes": "node scripts/check-runtimes.js",
-    "check": "npm run check:runtimes && npm run docs:build"
+    "test": "node --test scripts/test-package-runtime.mjs",
+    "check": "npm run check:runtimes && npm test && npm run docs:build"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
