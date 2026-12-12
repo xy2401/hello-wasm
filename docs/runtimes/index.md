@@ -59,8 +59,9 @@ container2wasm 保存的是可启动的 RISC-V 64 Linux 用户空间和容器文
 - `shell/base`：Alpine 3.22、BusyBox ash 和基础文件命令。
 - `shell/multi`：Alpine 3.22、Bash、Zsh、Fish 以及 Hello Shell 当前的多 Shell 工具集。
 - `shell/powershell`：Alpine 3.22、PowerShell Core 与 Bash，保留 AMD64 架构。
+- `shell/v86`：`v86@0.5.441` WebAssembly x86 模拟器、SeaBIOS/VGABIOS 固件与 9.60 MiB Buildroot Linux 内核镜像（合计 11.77 MiB 预编译静态资产，带 `manifest.json` SHA-256 校验，无需 `container2wasm` 重编译）。
 
-Hello Shell 的三个 container2wasm 页面分别读取上述资产；教程、终端组件和实验素材继续由 Shell 管理。`base`、`multi` 使用 RISC-V 64，PowerShell 明确使用 AMD64，两种架构之间没有自动回退。
+Hello Shell 的三个 container2wasm 页面与 V86 虚拟机页面分别从本站读取上述共享资产；教程、终端组件和实验素材继续由 Shell 管理。`base`、`multi` 使用 RISC-V 64，PowerShell 明确使用 AMD64，V86 使用 x86 硬件仿真，各架构之间没有自动回退。
 
 <!-- shell-runtime-size-report:start -->
 > 运行时实测报告：3/3 套物理资产，依据各目录 `manifest.json` 生成。

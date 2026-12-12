@@ -203,10 +203,30 @@ if (family !== 'lang' && fs.existsSync(shellRuntimeRoot)) {
     expect(manifest.chunks.every(chunk => chunk.filename.startsWith(`runtime-${digest.slice(0, 12)}-`)), `shell/${runtime} 文件名与完整 WASM 摘要不一致`)
     if (manifest.provenance) expect(manifest.provenance.wasmSha256 === digest, `shell/${runtime} 迁移来源完整 WASM 摘要不一致`)
   }
+
+  const v86Directory = path.join(shellRuntimeRoot, 'v86')
+  const v86ManifestPath = path.join(v86Directory, 'manifest.json')
+  expect(fs.existsSync(v86ManifestPath), '缺少 shell/v86 manifest.json')
+  if (fs.existsSync(v86ManifestPath)) {
+    const v86Manifest = JSON.parse(fs.readFileSync(v86ManifestPath, 'utf8'))
+    expect(v86Manifest.schemaVersion === 1 && v86Manifest.runtimeId === 'shell/v86' && v86Manifest.targetArch === 'x86', 'shell/v86 manifest 元数据错误')
+    let v86Total = 0
+    for (const name of ['v86.wasm', 'buildroot-bzimage68.bin', 'seabios.bin', 'vgabios.bin']) {
+      const meta = v86Manifest.files?.[name]
+      const target = path.join(v86Directory, name)
+      expect(Boolean(meta) && fs.existsSync(target), `shell/v86 缺少资产或登记项：${name}`)
+      if (!meta || !fs.existsSync(target)) continue
+      const bytes = fs.readFileSync(target)
+      expect(bytes.length === meta.sizeBytes, `shell/v86/${name} 体积不一致`)
+      expect(crypto.createHash('sha256').update(bytes).digest('hex') === meta.sha256, `shell/v86/${name} SHA-256 不一致`)
+      v86Total += bytes.length
+    }
+    expect(v86Total === v86Manifest.totalBytes, 'shell/v86 totalBytes 不一致')
+  }
 }
 
 if (failures.length) {
   console.error(failures.map((failure) => `- ${failure}`).join('\n'))
   process.exit(1)
 }
-console.log(`Hello WASM runtime check passed (assets: ${family}): ${Object.keys(productAssets).length} Lang products map to ${supported.length} physical runtimes; 3 Shell targets are configured.`)
+console.log(`Hello WASM runtime check passed (assets: ${family}): ${Object.keys(productAssets).length} Lang products map to ${supported.length} physical runtimes; 3 Shell c2w targets + v86 are configured.`)
