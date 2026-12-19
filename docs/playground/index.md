@@ -2,9 +2,9 @@
 aside: false
 ---
 
-# 🧪 实验台 {#playground}
+# 🧪 实验台
 
-每个页面对应一份实际发布的 RISC-V 64 运行时资产。打开页面不会下载容器；只有点击“启动容器”后，才会读取 manifest、校验 gzip 分片并启动环境。
+每个页面对应一份 RISC-V 64 运行时资产。打开页面时只读取 manifest，显示工具版本和下载量。点击“启动容器”后，浏览器才会下载并校验 gzip 分片、启动环境。
 
 ## Lang
 
@@ -17,4 +17,4 @@ aside: false
 - [PHP](/playground/php)：PHP CLI。
 - [Ruby](/playground/ruby)：Ruby、RubyGems 与 Bundler。
 
-JVM 和 Node 内部包含多门语言或工程工具，但下载时始终是一份物理资产，因此不再拆成重复页面。C# 当前没有可验证的 Linux RISC-V 64 SDK，不生成空实验页。
+JVM 和 Node 实验台各自共用一份工具链，可在页面内切换语言示例。C# 当前没有经过验证的 Linux RISC-V 64 SDK，暂未提供实验台。

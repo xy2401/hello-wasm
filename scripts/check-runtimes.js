@@ -46,19 +46,20 @@ expect(!shellWorkflow.includes('git pull --rebase'), '分支前移时必须停�
 expect(shellWorkflow.includes('--family shell'), 'Shell 工作流必须生成 shell/* manifest')
 expect(shellWorkflow.includes('docs/public/runtime/shell/$RUNTIME/$ARCH'), 'Shell 运行时路径不正确')
 expect(component.includes('runtime/lang/${runtime.value.assetId}/riscv64'), '实验台必须按 assetId 使用共享 Lang 运行时路径')
-expect(component.includes('manifest.runtimeId !== `lang/${runtime.value.assetId}`'), '实验台必须按 assetId 校验 manifest')
+expect(component.includes('parseRuntimeManifest(manifest, runtime.value.assetId)'), '实验台必须按 assetId 校验 manifest')
+expect(component.includes('decodeRuntimeChunk(await response.arrayBuffer(), chunk)'), '实验台必须校验并解压 gzip 分片')
 expect(component.includes('?sha256=${chunk.sha256.slice(0, 12)}'), '运行时分片请求必须使用内容哈希隔离旧缓存')
 expect(siteConfig.includes("outline: { level: [2, 3], label: '本页目录' }"), '普通文档必须提供中文本页目录')
-expect(/^---\r?\n[\s\S]*?aside: false[\s\S]*?\r?\n---/.test(playgroundIndex), 'Playground 总览必须按页面关闭本页目录')
-expect(!playgroundIndex.includes('WasmRuntimePlayground'), 'Playground 总览不得保留单页运行时切换器')
-expect(!fs.existsSync(path.join(root, 'docs/.vitepress/theme/components/WasmRuntimePlayground.vue')), '旧单页运行时切换组件应删除')
+expect(/^---\r?\n[\s\S]*?aside: false[\s\S]*?\r?\n---/.test(playgroundIndex), '实验台总览必须按页面关闭本页目录')
+expect(!playgroundIndex.includes('<LanguageContainerWorkbench'), '实验台总览只展示入口，运行时应在各自的页面加载')
 for (const runtime of supported) {
   const page = `docs/playground/${runtime}.md`
-  expect(fs.existsSync(path.join(root, page)), `Playground 缺少物理资产页面：${runtime}`)
-  expect(siteConfig.includes(`link: '/playground/${runtime}'`), `侧栏缺少 Playground 页面：${runtime}`)
+  expect(fs.existsSync(path.join(root, page)), `实验台缺少物理资产页面：${runtime}`)
+  expect(siteConfig.includes(`link: '/playground/${runtime}'`), `侧栏缺少实验台页面：${runtime}`)
+  expect(playgroundIndex.includes(`](/playground/${runtime})`), `实验台总览缺少入口：${runtime}`)
   if (fs.existsSync(path.join(root, page))) {
     const source = read(page)
-    expect(/^---\r?\n[\s\S]*?aside: false[\s\S]*?\r?\n---/.test(source), `${runtime} 工作台必须按页面关闭本页目录`)
+    expect(/^---\r?\n[\s\S]*?aside: false[\s\S]*?\r?\n---/.test(source), `${runtime} 实验台必须按页面关闭本页目录`)
     expect((source.match(/<LanguageContainerWorkbench/g) ?? []).length === 1, `${runtime} 页面必须且只能包含一个运行时组件`)
   }
 }
@@ -69,13 +70,13 @@ expect(viteConfig.includes("'Access-Control-Allow-Origin': '*'") && viteConfig.i
 expect(viteConfig.includes("String(name).toLowerCase() === 'content-encoding'"), '本地 Vite 服务必须阻止 .gz 分片被 HTTP 层自动解压')
 expect(viteConfig.includes("setHeader('Content-Type', 'application/octet-stream')"), '本地 .gz 分片必须作为二进制应用数据返回')
 expect(headers.includes('/runtime/*.gz'), 'gzip 分片缓存规则必须使用单个 Cloudflare splat')
-expect(!/\/runtime\/\*\/\*\.gz/.test(headers), 'Cloudflare Pages 每条 _headers 路径只能使用一个 splat')
-expect(manifestSchema.$id === 'https://hello-wasm.pages.dev/schemas/runtime-manifest.schema.json', '公开 manifest Schema 地址错误')
+expect(!/\/runtime\/\*\/\*\.gz/.test(headers), 'Cloudflare Workers 静态资源的每条 _headers 路径只能使用一个 splat')
+expect(manifestSchema.$id === 'https://wasm.2401.xyz/schemas/runtime-manifest.schema.json', '公开 manifest Schema 地址错误')
 expect(manifestSchema.required.includes('totalRawSize'), 'manifest Schema 必须要求 totalRawSize')
 expect(fs.existsSync(path.join(root, 'runtimes/shell/base/Dockerfile')), '缺少 Shell 基础容器准备配置')
 expect(fs.existsSync(path.join(root, 'runtimes/shell/multi/Dockerfile')), '缺少 Shell 多环境准备配置')
 expect(fs.existsSync(path.join(root, 'runtimes/shell/powershell/Dockerfile')), '缺少迁入的 PowerShell 容器配置')
-expect(!fs.existsSync(path.join(root, 'runtimes/shell/package-c2w.reference.js')), 'Shell 必须复用公共打包器')
+expect([workflow, shellWorkflow].every(source => source.includes('node scripts/package-runtime.js')), 'Lang 和 Shell 必须复用公共打包器')
 for (const runtime of Object.keys(shellTargets)) {
   expect(shellWorkflow.includes(`- ${runtime}`) || shellWorkflow.includes(`"${runtime}"`), `Shell 工作流缺少 ${runtime}`)
 }
@@ -92,8 +93,6 @@ for (const tool of ['typescript', 'pug', 'html-validate', 'sass', 'postcss', 'po
   expect(typeof nodePackage.dependencies?.[tool] === 'string', `Node 工具链缺少固定依赖 ${tool}`)
 }
 expect(nodeLock.lockfileVersion === 3, 'Node 工具链必须提交 npm lockfile v3')
-expect(workflow.includes('rm -rf docs/public/runtime/lang/java docs/public/runtime/lang/kotlin'), 'JVM 发布必须清理旧 Java/Kotlin 资产')
-expect(workflow.includes('rm -rf docs/public/runtime/lang/javascript docs/public/runtime/lang/typescript docs/public/runtime/lang/html docs/public/runtime/lang/css'), 'Node 发布必须清理旧拆分资产')
 expect(workflow.includes('node scripts/report-runtime-sizes.js --write'), '发布工作流必须更新真实尺寸报告')
 expect(dockerfile.includes('clojure -P'), 'JVM 镜像必须预取 Clojure 基础依赖')
 for (const checksum of ['KOTLIN_SHA256', 'GROOVY_SHA256', 'SCALA_SHA256', 'CLOJURE_TOOLS_SHA256']) {
@@ -122,6 +121,9 @@ for (const runtime of requiredShell) {
 }
 
 if (family !== 'shell' && fs.existsSync(runtimeRoot)) {
+  for (const entry of fs.readdirSync(runtimeRoot, { withFileTypes: true })) {
+    if (entry.isDirectory()) expect(supported.includes(entry.name), `未登记的 Lang 物理资产目录：${entry.name}`)
+  }
   for (const runtime of supported) {
     const directory = path.join(runtimeRoot, runtime, 'riscv64')
     if (!fs.existsSync(directory)) continue

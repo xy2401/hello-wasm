@@ -1,4 +1,4 @@
-name: build-lang-riscv64-runtimes
+name: build-lang-runtimes
 
 on:
   workflow_dispatch:
@@ -141,8 +141,6 @@ jobs:
         run: |
           for runtime in $(printf '%s' "$RUNTIMES" | jq -r '.[]'); do
             rm -rf "docs/public/runtime/lang/$runtime/riscv64"
-            if [ "$runtime" = jvm ]; then rm -rf docs/public/runtime/lang/java docs/public/runtime/lang/kotlin; fi
-            if [ "$runtime" = node ]; then rm -rf docs/public/runtime/lang/javascript docs/public/runtime/lang/typescript docs/public/runtime/lang/html docs/public/runtime/lang/css; fi
           done
 
       - uses: actions/download-artifact@v4

@@ -2,7 +2,7 @@
 aside: false
 ---
 
-# PHP Playground
+# PHP 实验台
 
 在 RISC-V 64 Alpine Linux 中运行 PHP CLI 脚本和交互模式。
 

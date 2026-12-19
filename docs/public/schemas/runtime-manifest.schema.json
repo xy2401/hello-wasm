@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://hello-wasm.pages.dev/schemas/runtime-manifest.schema.json",
+  "$id": "https://wasm.2401.xyz/schemas/runtime-manifest.schema.json",
   "title": "Hello WASM runtime manifest",
   "type": "object",
   "additionalProperties": false,

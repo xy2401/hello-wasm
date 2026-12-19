@@ -4,20 +4,11 @@ import { useData } from 'vitepress'
 import type { Terminal } from '@xterm/xterm'
 import type { FitAddon } from '@xterm/addon-fit'
 import { languageContainerRuntime, type LanguageRuntimeId } from '../data/languageContainerRuntimes'
+import { decodeRuntimeChunk, parseRuntimeManifest, type RuntimeManifest } from '../data/languageRuntimeManifest'
 import WorkbenchExampleMenu from './WorkbenchExampleMenu.vue'
 import '@xterm/xterm/css/xterm.css'
 
 type RuntimeStatus = 'idle' | 'downloading' | 'initializing' | 'running' | 'error' | 'unavailable'
-interface RuntimeChunk { filename: string; rawSize: number; compressedSize: number; sha256: string }
-interface RuntimeManifest {
-  schemaVersion: 1
-  targetArch: 'riscv64'
-  runtimeId: string
-  runtimeVersion: string
-  systemVersion: string
-  container2wasmVersion: string
-  chunks: RuntimeChunk[]
-}
 
 const props = defineProps<{
   runtimeId: LanguageRuntimeId
@@ -87,26 +78,15 @@ async function ensureTerminal() {
   resizeObserver.observe(terminalHost.value)
 }
 
-async function decompress(buffer: ArrayBuffer) {
-  const bytes = new Uint8Array(buffer)
-  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b || typeof DecompressionStream === 'undefined') return buffer
-  return new Response(new Response(buffer).body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
-}
-
-async function verifyChunk(buffer: ArrayBuffer, expected?: string) {
-  if (!expected || !/^[a-f0-9]{64}$/.test(expected)) throw new Error('运行时清单缺少有效的 SHA-256。')
-  const digest = await crypto.subtle.digest('SHA-256', buffer)
-  const actual = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
-  if (actual !== expected) throw new Error('运行时分片哈希校验失败。')
-}
-
 async function fetchManifest(url: string, signal?: AbortSignal) {
   try {
     const response = await fetch(url, { signal })
     if (response.status === 404) return undefined
     if (!response.ok) throw new Error(`运行时清单请求失败（HTTP ${response.status}）。`)
     if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('运行时清单响应不是 JSON。')
-    try { return await response.json() as RuntimeManifest } catch { throw new Error('运行时清单 JSON 已损坏。') }
+    let manifest: unknown
+    try { manifest = await response.json() } catch { throw new Error('运行时清单 JSON 已损坏。') }
+    return parseRuntimeManifest(manifest, runtime.value.assetId)
   } catch (error) {
     if (signal?.aborted) throw error
     if (error instanceof Error && error.message.startsWith('运行时')) throw error
@@ -132,11 +112,7 @@ async function loadRuntime(manifest: RuntimeManifest, assetBase: string, signal:
     const assetUrl = `${assetBase}/${chunk.filename}?sha256=${chunk.sha256.slice(0, 12)}`
     const response = await fetch(assetUrl, { signal })
     if (!response.ok) throw new Error(`分片 ${chunk.filename} 下载失败（${response.status}）`)
-    const compressed = await response.arrayBuffer()
-    if (chunk.compressedSize !== undefined && compressed.byteLength !== chunk.compressedSize) throw new Error(`分片 ${chunk.filename} 压缩体积与清单不一致。`)
-    await verifyChunk(compressed, chunk.sha256)
-    buffers[index] = await decompress(compressed)
-    if (chunk.rawSize !== undefined && buffers[index].byteLength !== chunk.rawSize) throw new Error(`分片 ${chunk.filename} 解压体积与清单不一致。`)
+    buffers[index] = await decodeRuntimeChunk(await response.arrayBuffer(), chunk)
     completed += 1
     if (!signal.aborted) progress.value = Math.round(completed / manifest.chunks.length * 100)
   }))
@@ -183,11 +159,8 @@ async function startRuntime() {
       chunkDisplay.value = '尚未构建'
       return
     }
-    if (manifest.schemaVersion !== 1) throw new Error(`不支持的运行时清单版本：${manifest.schemaVersion}`)
     await loadScript(`${baseUrl}runtime/engine/xterm-pty.js`)
     if (controller.signal.aborted) return
-    if (manifest.targetArch !== 'riscv64') throw new Error(`拒绝加载非 RISC-V 64 资产：${manifest.targetArch}`)
-    if (manifest.runtimeId !== `lang/${runtime.value.assetId}`) throw new Error(`运行时目录不匹配：${manifest.runtimeId}`)
     message.value = `正在并发下载 ${manifest.chunks.length} 个分片…`
     const wasm = await loadRuntime(manifest, assetBase, controller.signal)
     if (controller.signal.aborted) return
@@ -254,11 +227,7 @@ onMounted(async () => {
       chunkDisplay.value = '尚未构建'
       return
     }
-    if (manifest.targetArch !== 'riscv64') {
-      chunkDisplay.value = `已拒绝 ${manifest.targetArch}`
-      return
-    }
-    const compressed = manifest.chunks.reduce((total, chunk) => total + (chunk.compressedSize ?? 0), 0)
+    const compressed = manifest.chunks.reduce((total, chunk) => total + chunk.compressedSize, 0)
     chunkDisplay.value = `${manifest.chunks.length} 个分片 · ${(compressed / 1024 / 1024).toFixed(1)} MB`
     runtimeVersion.value = manifest.runtimeVersion
     systemVersion.value = manifest.systemVersion

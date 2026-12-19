@@ -46,7 +46,7 @@ for (let offset = 0, index = 0; offset < source.length; offset += CHUNK_BYTES, i
   const raw = source.subarray(offset, Math.min(offset + CHUNK_BYTES, source.length))
   const compressed = zlib.gzipSync(raw, { level: 9 })
   if (compressed.length > MAX_DEPLOYED_FILE_BYTES) {
-    throw new Error(`压缩分片 ${index} 超过 Cloudflare Pages 安全上限：${compressed.length} bytes`)
+    throw new Error(`压缩分片 ${index} 超过本站 24 MiB 部署上限：${compressed.length} bytes`)
   }
   const filename = `runtime-${contentHash}-part-${String(index).padStart(2, '0')}.gz`
   fs.writeFileSync(path.join(options.dest, filename), compressed)

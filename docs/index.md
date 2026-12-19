@@ -60,7 +60,7 @@ Hello WASM 将文档和大型运行时资产放在同一套可追溯结构中。
 
 [运行时目录](/runtimes/)列出已记录版本、gzip 下载量、分片数量和校验信息。浏览器读取 manifest 后逐片校验 SHA-256，并验证页面指定的架构。历史 Shell 清单缺失的版本信息已明确标注。
 
-## 🧪 实验台 {#playground}
+## 🧪 实验台
 
 [🧪 实验台](/playground/)直接使用已经构建的 RISC-V 64 运行时。每个页面对应一份物理资产，页面负责下载、校验和启动；容器镜像仍由 GitHub Actions 构建，不在用户浏览器中临时打包。
 
@@ -70,7 +70,7 @@ Hello WASM 将文档和大型运行时资产放在同一套可追溯结构中。
 
 - 运行时由手动触发的 GitHub Actions 构建；Lang 和 Shell 基础环境使用 `linux/riscv64`，Shell PowerShell 使用 `linux/amd64`。
 - gzip 分片作为普通 Git 文件保存，每门语言家族只保留当前版本。
-- 静态站点可以部署到 Cloudflare Pages 等普通静态托管；仓库本身不代表线上站点已经配置或发布。
+- 仓库通过 `wrangler.jsonc` 配置 Cloudflare Workers 静态资源部署，文档和运行时分片一同发布。
 - Hello Lang 和 Hello Shell 通过 `VITE_WASM_RUNTIME_BASE` 读取远程 manifest，地址不可用时显示明确错误，不切换到另一种架构。
 
 ## 当前边界

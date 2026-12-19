@@ -2,7 +2,7 @@
 aside: false
 ---
 
-# C & C++ Playground
+# C & C++ 实验台
 
 在同一份 RISC-V 64 资产中使用 GCC、G++ 和 Clang，编译并执行本机 RISC-V 64 产物。
 
