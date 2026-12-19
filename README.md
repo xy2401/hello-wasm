@@ -27,6 +27,12 @@ Lang 运行时通过 `build-lang-runtimes` 工作流手动构建。15 个可运�
 - [浏览器接入与排障](docs/container2wasm/browser-integration.md)：分片校验、Worker/PTY、跨域隔离与复用步骤。
 - [运行时目录](docs/runtimes/index.md)：实际版本、下载体积与资产来源。
 
+## 运行时检查
+
+在仓库根目录运行 `node scripts/check-runtimes.js --inventory-only` 可离线核对 8 套语言容器、3 套 Shell 容器和 v86 的清单、架构、文件名及文件大小。缺少整套目录或任一分片都会报错。此模式不读取大型文件内容，不验证摘要，也不启动运行时。
+
+`npm run check:runtimes` 还会逐片核验 SHA-256、解压 gzip 并校验完整模块摘要。只核对某次语言构建时可指定 `--family=lang --require=jvm,node`。Shell 的定向检查会同时核对 v86。产品登记数、支持运行的产品数、去重后的工具链数量分别统计，C# 目前只登记了产品。
+
 ## Shell 资产维护
 
 - 镜像配置：`runtimes/shell/{base,multi,powershell}/Dockerfile`。

@@ -1,11 +1,9 @@
-import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import zlib from 'node:zlib'
+import { fileURLToPath } from 'node:url'
+import { inspectRuntime, langTargets as supported, runtimeTargets, shellTargets } from './runtime-inventory.js'
 
-const root = process.cwd()
-const supported = ['jvm', 'node', 'python', 'cpp', 'go', 'rust', 'php', 'ruby']
-const shellTargets = { base: 'riscv64', multi: 'riscv64', powershell: 'amd64' }
+const root = fileURLToPath(new URL('../', import.meta.url))
 const family = process.argv.find(arg => arg.startsWith('--family='))?.slice(9) || 'all'
 if (!['all', 'lang', 'shell'].includes(family)) throw new Error('family 必须是 all、lang 或 shell')
 const productAssets = {
@@ -13,7 +11,6 @@ const productAssets = {
   javascript: 'node', typescript: 'node', html: 'node', css: 'node',
   python: 'python', cpp: 'cpp', go: 'go', rust: 'rust', php: 'php', ruby: 'ruby', csharp: 'csharp',
 }
-const maxFileBytes = 24 * 1024 * 1024
 const failures = []
 const expect = (condition, message) => { if (!condition) failures.push(message) }
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8')
@@ -87,9 +84,11 @@ for (const runtime of supported) {
   expect(workflow.includes(`- ${runtime}`) || workflow.includes(`"${runtime}"`), `工作流缺少 ${runtime}`)
   expect(dockerfile.includes(`${runtime})`), `Lang Dockerfile 缺少 ${runtime}`)
 }
+const products = [...catalog.matchAll(/\{\s*id: '([^']+)', assetId: '([^']+)',[^\n]*?supported: (true|false)/g)]
+expect(products.length === Object.keys(productAssets).length, '语言产品目录与登记数量不一致')
 for (const [product, asset] of Object.entries(productAssets)) {
-  expect(catalog.includes(`id: '${product}'`), `产品目录缺少 ${product}`)
-  expect(catalog.includes(`assetId: '${asset}'`), `产品 ${product} 缺少共享资产 ${asset}`)
+  const entry = products.find(([, id]) => id === product)
+  expect(entry?.[2] === asset && entry[3] === String(supported.includes(asset)), `产品 ${product} 的共享资产或支持状态不符`)
 }
 for (const tool of ['typescript', 'pug', 'html-validate', 'sass', 'postcss', 'postcss-cli', 'autoprefixer', 'stylelint']) {
   expect(typeof nodePackage.dependencies?.[tool] === 'string', `Node 工具链缺少固定依赖 ${tool}`)
@@ -107,125 +106,19 @@ expect(dockerfile.includes('export PATH="/opt/kotlinc/bin:/opt/groovy/bin:/opt/s
 expect(dockerfile.includes('php84') && !dockerfile.includes('php85'), 'Alpine 3.23 riscv64 运行时必须使用稳定仓库的 php84')
 
 const runtimeRoot = path.join(root, 'docs/public/runtime/lang')
-const requiredArg = process.argv.find((arg) => arg.startsWith('--require='))
-const required = requiredArg ? requiredArg.slice('--require='.length).split(',').filter(Boolean) : []
-for (const runtime of required) {
-  expect(supported.includes(runtime), `要求校验未知运行时：${runtime}`)
-  expect(fs.existsSync(path.join(runtimeRoot, runtime, 'riscv64', 'manifest.json')), `缺少已构建运行时：${runtime}`)
-}
-
-const shellRuntimeRoot = path.join(root, 'docs/public/runtime/shell')
-const requiredShellArg = process.argv.find((arg) => arg.startsWith('--require-shell='))
-const requiredShell = requiredShellArg ? requiredShellArg.slice('--require-shell='.length).split(',').filter(Boolean) : []
-for (const runtime of requiredShell) {
-  expect(Object.hasOwn(shellTargets, runtime), `要求校验未知 Shell 运行时：${runtime}`)
-  expect(fs.existsSync(path.join(shellRuntimeRoot, runtime, shellTargets[runtime] || '', 'manifest.json')), `缺少已构建 Shell 运行时：${runtime}`)
-}
-
 if (family !== 'shell' && fs.existsSync(runtimeRoot)) {
   for (const entry of fs.readdirSync(runtimeRoot, { withFileTypes: true })) {
     if (entry.isDirectory()) expect(supported.includes(entry.name), `未登记的 Lang 物理资产目录：${entry.name}`)
   }
-  for (const runtime of supported) {
-    const directory = path.join(runtimeRoot, runtime, 'riscv64')
-    if (!fs.existsSync(directory)) continue
-    const manifestPath = path.join(directory, 'manifest.json')
-    expect(fs.existsSync(manifestPath), `${runtime} 缺少 manifest.json`)
-    if (!fs.existsSync(manifestPath)) continue
-    let manifest
-    try { manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) } catch { failures.push(`${runtime} manifest 不是有效 JSON`); continue }
-    expect(manifest.schemaVersion === 1, `${runtime} schemaVersion 错误`)
-    expect(manifest.runtimeId === `lang/${runtime}`, `${runtime} runtimeId 错误`)
-    expect(manifest.targetArch === 'riscv64', `${runtime} 不是 riscv64`)
-    expect(manifest.systemVersion === 'Alpine Linux 3.23', `${runtime} 系统版本错误`)
-    expect(manifest.container2wasmVersion === '0.8.4', `${runtime} container2wasm 版本错误`)
-    expect(typeof manifest.runtimeVersion === 'string' && manifest.runtimeVersion.length > 0, `${runtime} 缺少实际工具链版本`)
-    expect(Array.isArray(manifest.chunks) && manifest.chunks.length > 0, `${runtime} 没有分片`)
-    let totalRaw = 0
-    for (const chunk of manifest.chunks ?? []) {
-      const chunkPath = path.join(directory, chunk.filename)
-      expect(/^runtime-[a-f0-9]{12}-part-\d{2,}\.gz$/.test(chunk.filename), `${runtime} 分片文件名不规范：${chunk.filename}`)
-      expect(fs.existsSync(chunkPath), `${runtime} 缺少 ${chunk.filename}`)
-      if (!fs.existsSync(chunkPath)) continue
-      const compressed = fs.readFileSync(chunkPath)
-      expect(compressed.length === chunk.compressedSize, `${runtime}/${chunk.filename} 压缩体积不一致`)
-      expect(compressed.length <= maxFileBytes, `${runtime}/${chunk.filename} 超过 24 MiB`)
-      expect(crypto.createHash('sha256').update(compressed).digest('hex') === chunk.sha256, `${runtime}/${chunk.filename} SHA-256 不一致`)
-      try {
-        const raw = zlib.gunzipSync(compressed)
-        expect(raw.length === chunk.rawSize, `${runtime}/${chunk.filename} 原始体积不一致`)
-        expect(raw.length <= 10 * 1024 * 1024, `${runtime}/${chunk.filename} 原始分片超过 10 MiB`)
-        totalRaw += raw.length
-      } catch { failures.push(`${runtime}/${chunk.filename} 不是有效 gzip`) }
-    }
-    expect(totalRaw === manifest.totalRawSize, `${runtime} totalRawSize 不一致`)
-  }
 }
-
-if (family !== 'lang' && fs.existsSync(shellRuntimeRoot)) {
-  for (const [runtime, arch] of Object.entries(shellTargets)) {
-    const directory = path.join(shellRuntimeRoot, runtime, arch)
-    if (!fs.existsSync(directory)) continue
-    const manifestPath = path.join(directory, 'manifest.json')
-    expect(fs.existsSync(manifestPath), `shell/${runtime} 缺少 manifest.json`)
-    if (!fs.existsSync(manifestPath)) continue
-    let manifest
-    try { manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) } catch { failures.push(`shell/${runtime} manifest 不是有效 JSON`); continue }
-    expect(manifest.schemaVersion === 1, `shell/${runtime} schemaVersion 错误`)
-    expect(manifest.runtimeId === `shell/${runtime}`, `shell/${runtime} runtimeId 错误`)
-    expect(manifest.targetArch === arch, `shell/${runtime} 架构必须为 ${arch}`)
-    expect(manifest.systemVersion === 'Alpine Linux 3.22', `shell/${runtime} 系统版本错误`)
-    expect(manifest.container2wasmVersion === '0.8.4', `shell/${runtime} container2wasm 版本错误`)
-    expect(typeof manifest.runtimeVersion === 'string' && manifest.runtimeVersion.length > 0, `shell/${runtime} 缺少实际工具版本`)
-    expect(Array.isArray(manifest.chunks) && manifest.chunks.length > 0, `shell/${runtime} 没有分片`)
-    let totalRaw = 0
-    const wasmHash = crypto.createHash('sha256')
-    const names = new Set()
-    for (const chunk of manifest.chunks ?? []) {
-      const validName = /^runtime-[a-f0-9]{12}-part-\d{2,}\.gz$/.test(chunk.filename)
-      expect(validName, `shell/${runtime} 分片文件名不规范：${chunk.filename}`)
-      expect(!names.has(chunk.filename), `shell/${runtime} 分片文件名重复：${chunk.filename}`)
-      names.add(chunk.filename)
-      if (!validName) continue
-      const chunkPath = path.join(directory, chunk.filename)
-      expect(fs.existsSync(chunkPath), `shell/${runtime} 缺少 ${chunk.filename}`)
-      if (!fs.existsSync(chunkPath)) continue
-      const compressed = fs.readFileSync(chunkPath)
-      expect(compressed.length === chunk.compressedSize, `shell/${runtime}/${chunk.filename} 压缩体积不一致`)
-      expect(compressed.length <= maxFileBytes, `shell/${runtime}/${chunk.filename} 超过 24 MiB`)
-      expect(crypto.createHash('sha256').update(compressed).digest('hex') === chunk.sha256, `shell/${runtime}/${chunk.filename} SHA-256 不一致`)
-      try {
-        const raw = zlib.gunzipSync(compressed, { maxOutputLength: 10 * 1024 * 1024 })
-        expect(raw.length === chunk.rawSize, `shell/${runtime}/${chunk.filename} 原始体积不一致`)
-        expect(raw.length <= 10 * 1024 * 1024, `shell/${runtime}/${chunk.filename} 原始分片超过 10 MiB`)
-        totalRaw += raw.length
-        wasmHash.update(raw)
-      } catch { failures.push(`shell/${runtime}/${chunk.filename} 不是有效 gzip`) }
-    }
-    expect(totalRaw === manifest.totalRawSize, `shell/${runtime} totalRawSize 不一致`)
-    const digest = wasmHash.digest('hex')
-    expect(manifest.chunks.every(chunk => chunk.filename.startsWith(`runtime-${digest.slice(0, 12)}-`)), `shell/${runtime} 文件名与完整 WASM 摘要不一致`)
-    if (manifest.provenance) expect(manifest.provenance.wasmSha256 === digest, `shell/${runtime} 迁移来源完整 WASM 摘要不一致`)
-  }
-
-  const v86Directory = path.join(shellRuntimeRoot, 'v86')
-  const v86ManifestPath = path.join(v86Directory, 'manifest.json')
-  expect(fs.existsSync(v86ManifestPath), '缺少 shell/v86 manifest.json')
-  if (fs.existsSync(v86ManifestPath)) {
-    const v86Manifest = JSON.parse(fs.readFileSync(v86ManifestPath, 'utf8'))
-    expect(v86Manifest.schemaVersion === 1 && v86Manifest.runtimeId === 'shell/v86' && v86Manifest.targetArch === 'x86', 'shell/v86 manifest 元数据错误')
-    let v86Total = 0
-    for (const name of ['v86.wasm', 'buildroot-bzimage68.bin', 'seabios.bin', 'vgabios.bin']) {
-      const meta = v86Manifest.files?.[name]
-      const target = path.join(v86Directory, name)
-      expect(Boolean(meta) && fs.existsSync(target), `shell/v86 缺少资产或登记项：${name}`)
-      if (!meta || !fs.existsSync(target)) continue
-      const bytes = fs.readFileSync(target)
-      expect(bytes.length === meta.sizeBytes, `shell/v86/${name} 体积不一致`)
-      expect(crypto.createHash('sha256').update(bytes).digest('hex') === meta.sha256, `shell/v86/${name} SHA-256 不一致`)
-      v86Total += bytes.length
-    }
-    expect(v86Total === v86Manifest.totalBytes, 'shell/v86 totalBytes 不一致')
+const select = flag => process.argv.find(arg => arg.startsWith(flag))?.slice(flag.length).split(',')
+const targets = runtimeTargets({ family, lang: select('--require='), shell: select('--require-shell=') })
+const verifyBytes = !process.argv.includes('--inventory-only')
+for (const target of targets) {
+  try {
+    inspectRuntime(root, target, { verifyBytes })
+  } catch (error) {
+    failures.push(`${target.path}：${error.message}`)
   }
 }
 
@@ -233,4 +126,6 @@ if (failures.length) {
   console.error(failures.map((failure) => `- ${failure}`).join('\n'))
   process.exit(1)
 }
-console.log(`Hello WASM runtime check passed (assets: ${family}): ${Object.keys(productAssets).length} Lang products map to ${supported.length} physical runtimes; 3 Shell c2w targets + v86 are configured.`)
+const mapped = products.filter(([, , , enabled]) => enabled === 'true')
+console.log(`语言目录登记 ${products.length} 个产品，${mapped.length} 个支持运行，对应 ${supported.length} 套语言资产。`)
+console.log(`${verifyBytes ? '内容校验' : '清单与文件大小检查'}通过（${targets.length} 套）：${targets.map(target => target.id).join('、')}`)

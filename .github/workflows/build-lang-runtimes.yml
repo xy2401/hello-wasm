@@ -154,7 +154,7 @@ jobs:
           RUNTIMES: ${{ needs.prepare.outputs.runtimes }}
         run: |
           required=$(printf '%s' "$RUNTIMES" | jq -r 'join(",")')
-          node scripts/check-runtimes.js "--require=$required"
+          node scripts/check-runtimes.js --family=lang "--require=$required"
 
       - name: Update runtime size report
         run: node scripts/report-runtime-sizes.js --write
