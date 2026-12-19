@@ -4,7 +4,8 @@ import { useData } from 'vitepress'
 import type { Terminal } from '@xterm/xterm'
 import type { FitAddon } from '@xterm/addon-fit'
 import { languageContainerRuntime, type LanguageRuntimeId } from '../data/languageContainerRuntimes'
-import { decodeRuntimeChunk, parseRuntimeManifest, type RuntimeManifest } from '../data/languageRuntimeManifest'
+import { loadTerminalProtocol } from '../data/terminalProtocol'
+import { loadLanguageRuntime, parseRuntimeManifest } from '../data/languageRuntimeManifest'
 import WorkbenchExampleMenu from './WorkbenchExampleMenu.vue'
 import '@xterm/xterm/css/xterm.css'
 
@@ -69,6 +70,7 @@ async function ensureTerminal() {
     import('@xterm/xterm'),
     import('@xterm/addon-fit'),
   ])
+  if (!terminalHost.value) return
   terminal = new XTerm({ cursorBlink: true, convertEol: true, fontSize: 13, lineHeight: 1.25, theme: terminalTheme(isDark.value), fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' })
   fitAddon = new XTermFit()
   terminal.loadAddon(fitAddon)
@@ -94,38 +96,6 @@ async function fetchManifest(url: string, signal?: AbortSignal) {
   }
 }
 
-function loadScript(url: string) {
-  if (document.querySelector(`script[src="${url}"]`)) return Promise.resolve()
-  return new Promise<void>((resolve, reject) => {
-    const script = document.createElement('script')
-    script.src = url
-    script.onload = () => resolve()
-    script.onerror = () => reject(new Error(`终端协议脚本加载失败：${url}`))
-    document.head.appendChild(script)
-  })
-}
-
-async function loadRuntime(manifest: RuntimeManifest, assetBase: string, signal: AbortSignal) {
-  const buffers: ArrayBuffer[] = new Array(manifest.chunks.length)
-  let completed = 0
-  await Promise.all(manifest.chunks.map(async (chunk, index) => {
-    const assetUrl = `${assetBase}/${chunk.filename}?sha256=${chunk.sha256.slice(0, 12)}`
-    const response = await fetch(assetUrl, { signal })
-    if (!response.ok) throw new Error(`分片 ${chunk.filename} 下载失败（${response.status}）`)
-    buffers[index] = await decodeRuntimeChunk(await response.arrayBuffer(), chunk)
-    completed += 1
-    if (!signal.aborted) progress.value = Math.round(completed / manifest.chunks.length * 100)
-  }))
-  const size = buffers.reduce((total, buffer) => total + buffer.byteLength, 0)
-  const result = new Uint8Array(size)
-  let offset = 0
-  for (const buffer of buffers) {
-    result.set(new Uint8Array(buffer), offset)
-    offset += buffer.byteLength
-  }
-  return result
-}
-
 function stopRuntime() {
   runtimeController?.abort()
   runtimeController = undefined
@@ -146,7 +116,9 @@ async function startRuntime() {
     status.value = 'downloading'
     message.value = '正在读取运行时清单…'
     await nextTick()
+    if (controller.signal.aborted) return
     await ensureTerminal()
+    if (controller.signal.aborted) return
     if (typeof SharedArrayBuffer === 'undefined') throw new Error('当前站点未开启 Cross-Origin Isolation，无法使用多线程容器终端。')
 
     const baseUrl = import.meta.env.BASE_URL || '/'
@@ -159,20 +131,21 @@ async function startRuntime() {
       chunkDisplay.value = '尚未构建'
       return
     }
-    await loadScript(`${baseUrl}runtime/engine/xterm-pty.js`)
+    message.value = '正在加载终端协议…'
+    const { openpty, TtyServer, Termios } = await loadTerminalProtocol(`${baseUrl}runtime/engine/xterm-pty.js`)
     if (controller.signal.aborted) return
     message.value = `正在并发下载 ${manifest.chunks.length} 个分片…`
-    const wasm = await loadRuntime(manifest, assetBase, controller.signal)
+    const wasm = await loadLanguageRuntime(manifest, assetBase, controller.signal, (loaded, total) => {
+      progress.value = Math.floor(loaded * 100 / total)
+    })
     if (controller.signal.aborted) return
     if (!WebAssembly.validate(wasm)) throw new Error('WebAssembly 运行时完整性校验失败。')
 
     status.value = 'initializing'
-    message.value = `已加载 ${(wasm.byteLength / 1024 / 1024).toFixed(1)} MB，正在启动 RISC-V 64 Linux…`
+    message.value = `已加载 ${(wasm.byteLength / 1024 / 1024).toFixed(1)} MiB，正在启动 RISC-V 64 Linux…`
     terminal?.reset()
     terminal?.writeln('\x1b[32m✔\x1b[0m WebAssembly 分片已验证，正在引导容器。')
 
-    const { openpty, TtyServer, Termios } = window as typeof window & Record<string, any>
-    if (!openpty || !TtyServer || !Termios) throw new Error('终端协议组件未正确初始化。')
     const { master, slave } = openpty()
     const termios = slave.ioctl('TCGETS')
     termios.iflag &= ~(32 | 64 | 128 | 256 | 1024)
@@ -183,6 +156,7 @@ async function startRuntime() {
 
     worker = new Worker(`${baseUrl}runtime/engine/worker.js?t=${Date.now()}`)
     worker.addEventListener('message', (event: MessageEvent) => {
+      if (controller.signal.aborted) return
       if (event.data?.type === 'runtime-started') {
         status.value = 'running'
         message.value = `${displayName.value} RISC-V 64 环境已启动。`
@@ -191,7 +165,9 @@ async function startRuntime() {
         throwRuntimeError(event.data.stack || event.data.message)
       }
     })
-    worker.addEventListener('error', (event) => throwRuntimeError(event.error || event.message))
+    worker.addEventListener('error', event => {
+      if (!controller.signal.aborted) throwRuntimeError(event.error || event.message)
+    })
     worker.postMessage({ type: 'init', wasmBuffer: wasm.buffer }, [wasm.buffer])
     ttyServer = new TtyServer(slave)
     ttyServer.start(worker)
@@ -214,6 +190,13 @@ function runExample(command: string) {
   terminal.focus()
 }
 
+function cancelDownload() {
+  stopRuntime()
+  status.value = 'idle'
+  progress.value = 0
+  message.value = '已取消加载，可重新启动。'
+}
+
 function clearTerminal() { terminal?.clear() }
 
 onMounted(async () => {
@@ -228,7 +211,7 @@ onMounted(async () => {
       return
     }
     const compressed = manifest.chunks.reduce((total, chunk) => total + chunk.compressedSize, 0)
-    chunkDisplay.value = `${manifest.chunks.length} 个分片 · ${(compressed / 1024 / 1024).toFixed(1)} MB`
+    chunkDisplay.value = `${manifest.chunks.length} 个分片 · ${(compressed / 1024 / 1024).toFixed(1)} MiB`
     runtimeVersion.value = manifest.runtimeVersion
     systemVersion.value = manifest.systemVersion
   } catch {
@@ -287,6 +270,7 @@ watch(isDark, (dark) => {
             </div>
           </div>
           <div class="workbench-controls">
+            <button v-if="status === 'downloading'" type="button" class="workbench-button" @click="cancelDownload">取消加载</button>
             <WorkbenchExampleMenu
               :examples="examples"
               :disabled="status !== 'running'"

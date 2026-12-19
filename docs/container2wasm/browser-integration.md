@@ -59,9 +59,9 @@ manifest.json
 页面打开时可以读取小型 manifest，完整分片在用户点击启动后才加载：
 
 1. 读取并核对清单版本、运行时身份与架构。404 表示资产尚未发布；其他 HTTP 或 JSON 错误应显示具体原因。
-2. 按清单下载分片，核对压缩字节数和 SHA-256。
-3. 解压 gzip，核对各片原始长度。
-4. 按清单顺序重组 WASM，使用 `WebAssembly.validate` 检查二进制是否有效。
+2. 加载终端脚本并确认 `openpty`、`TtyServer` 和 `Termios` 可用。失败后清理脚本标签，点击重试即可重新请求。
+3. 同时最多下载四个分片。核对压缩字节数与 SHA-256，解压 gzip 后核对各片原始长度。语言实验台按已校验的压缩字节数显示进度，点击「取消加载」可中止下载。
+4. 按清单偏移写入预分配的 WASM 缓冲区，使用 `WebAssembly.validate` 检查二进制是否有效。
 5. 创建 PTY 与 Worker，把完整缓冲区通过 Transferable 交给 Worker。
 6. Worker 实例化 WASM，回传状态，然后开始 Linux 引导。
 

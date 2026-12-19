@@ -53,3 +53,43 @@ export async function decodeRuntimeChunk(buffer: ArrayBuffer, chunk: RuntimeChun
   if (raw.byteLength !== chunk.rawSize) throw new Error(`分片 ${chunk.filename} 解压体积与清单不一致。`)
   return raw
 }
+
+// Reserve each slice before awaiting its request. Out-of-order completions can
+// write directly to the final buffer without retaining a second full copy.
+export async function loadLanguageRuntime(
+  manifest: RuntimeManifest, base: string, signal: AbortSignal,
+  progress: (verifiedBytes: number, totalBytes: number) => void, fetchChunk = fetch,
+) {
+  signal.throwIfAborted()
+  const result = new Uint8Array(manifest.totalRawSize)
+  const total = manifest.chunks.reduce((n, chunk) => n + chunk.compressedSize, 0)
+  const batch = new AbortController()
+  const abort = () => batch.abort(signal.reason)
+  signal.addEventListener('abort', abort, { once: true })
+  let next = 0, offset = 0, verified = 0
+  const download = async () => {
+    while (next < manifest.chunks.length) {
+      batch.signal.throwIfAborted()
+      const chunk = manifest.chunks[next++]
+      const start = offset
+      offset += chunk.rawSize
+      const url = `${base}/${chunk.filename}?sha256=${chunk.sha256.slice(0, 12)}`
+      const response = await fetchChunk(url, { signal: batch.signal })
+      if (!response.ok) throw new Error(`分片 ${chunk.filename} 下载失败（${response.status}）`)
+      const raw = await decodeRuntimeChunk(await response.arrayBuffer(), chunk)
+      batch.signal.throwIfAborted()
+      result.set(new Uint8Array(raw), start)
+      verified += chunk.compressedSize
+      progress(verified, total)
+    }
+  }
+  try {
+    await Promise.all(Array.from({ length: Math.min(4, manifest.chunks.length) }, download))
+    return result
+  } catch (error) {
+    batch.abort(error)
+    throw error
+  } finally {
+    signal.removeEventListener('abort', abort)
+  }
+}
