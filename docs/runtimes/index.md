@@ -14,6 +14,12 @@
 | Ruby | Ruby / Bundler | riscv64 | 已构建 |
 | C# | .NET SDK | riscv64 | 无可验证 SDK，不生成资产 |
 
+## C# 的架构检查
+
+2026-12-20 核对了 [Microsoft 的 Alpine 支持表](https://learn.microsoft.com/en-us/dotnet/core/install/linux-alpine)和 `mcr.microsoft.com/dotnet/sdk` 的镜像清单。`10.0`、`10.0-alpine`、`10.0-alpine3.23` 与 `10.0-noble` 四个标签中，Linux 平台只列出 amd64、arm、arm64。与本站语言容器基线对应的 `10.0-alpine3.23` 清单摘要为 `sha256:3f9c03432d664163a90d20e3ed0a3784d0aa82c1b9cbd1a7dd4609fede95669e`。
+
+接入 C# 需要先在 Linux riscv64 上核对 .NET 10 SDK，再编译并运行一个小程序，最后在浏览器里验证打包资产。PowerShell 使用独立的 amd64 Shell 运行时，不能据此确认 C# 语言工具链可用。
+
 ## 实测体积
 
 “原始”是 container2wasm 生成的完整 `runtime.wasm`；“gzip 下载”是浏览器首次启动该环境时取得全部分片的字节总量。页面只下载当前产品映射到的一套运行时。
