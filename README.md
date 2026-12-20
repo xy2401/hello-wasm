@@ -23,6 +23,7 @@ Lang 运行时通过 `build-lang-runtimes` 工作流手动构建。15 个可运�
 
 ## 文档入口
 
+- [向量实验台](docs/playground/vector.md) 直接加载本地标量和 SIMD 模块。用 `node --test scripts/test-vectors.mjs` 验证运算、拖动投影和 HNSW。已有 WABT 的环境可用 `npm run build:vectors -- --check` 核对源码与二进制。
 - [container2wasm 总览](docs/container2wasm/index.md)：构建链、架构选择与镜像原则。
 - [浏览器接入与排障](docs/container2wasm/browser-integration.md)：分片校验、Worker/PTY、跨域隔离与复用步骤。
 - [运行时目录](docs/runtimes/index.md)：实际版本、下载体积与资产来源。

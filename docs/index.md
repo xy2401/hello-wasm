@@ -41,6 +41,7 @@ features:
 | --- | --- |
 | [基础概念](/concepts/) | WebAssembly 模块是什么，内存、函数、导入和导出怎样协作 |
 | [浏览器执行模型](/concepts/browser-runtime) | Worker、SharedArrayBuffer、COOP/COEP 与终端交互如何配合 |
+| [向量实验台](/playground/vector) | 拖动坐标，逐步比较精确检索与 HNSW，查看 Wasm SIMD 通道 |
 | [WASI](/wasi/) | WebAssembly 如何获得受限的系统能力 |
 | [工具链](/toolchains/) | Emscripten、wasi-sdk 与相关构建工具分别负责什么 |
 | [container2wasm](/container2wasm/) | Linux 容器如何转换为可在浏览器启动的 RISC-V 64 虚拟机 |

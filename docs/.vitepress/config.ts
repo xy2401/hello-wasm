@@ -11,6 +11,7 @@ export default defineConfig({
   titleTemplate: ':title | WebAssembly 手册',
   description: 'WebAssembly、WASI、浏览器执行模型与 RISC-V 64 运行时手册',
   cleanUrls: true,
+  markdown: { languageAlias: { wat: 'wasm' } },
   lastUpdated: true,
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}favicon.svg` }]],
   vite: { configFile: fileURLToPath(new URL('../vite.config.ts', import.meta.url)) },
@@ -68,7 +69,10 @@ export default defineConfig({
       '/playground/': [
         {
           text: '🧪 实验台',
-          items: [{ text: '🧪 实验台', link: '/playground/' }],
+          items: [
+            { text: '🧪 实验台', link: '/playground/' },
+            { text: '向量实验台', link: '/playground/vector' },
+          ],
         },
         {
           text: 'Lang',
