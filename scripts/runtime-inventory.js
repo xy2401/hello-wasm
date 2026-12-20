@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { checkMeasurement } from './shell-measurement.js'
 import { dirname, join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 
@@ -44,11 +45,16 @@ const maxFile = 24 * 1024 * 1024
 // each artifact's bytes and the full uncompressed stream in manifest order.
 export function inspectRuntime(root, target, { verifyBytes = false } = {}) {
   const manifestPath = join(root, target.path)
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  const source = readFileSync(manifestPath, 'utf8')
+  const manifest = JSON.parse(source)
   assert(manifest.schemaVersion === 1 && manifest.runtimeId === target.id, '清单版本或运行时 ID 不正确')
   assert(manifest.targetArch === target.arch, `架构应为 ${target.arch}`)
   assert(typeof manifest.runtimeVersion === 'string' && manifest.runtimeVersion.trim(), '清单缺少版本说明')
-  const version = manifest.runtimeVersion.includes('未记录实际工具版本') ? null : manifest.runtimeVersion
+  let version = manifest.runtimeVersion.includes('未记录实际工具版本') ? null : manifest.runtimeVersion
+  const measurement = join(dirname(manifestPath), 'version-evidence.json')
+  if (!version && target.type === 'gzip' && target.id.startsWith('shell/') && existsSync(measurement)) {
+    version = checkMeasurement(JSON.parse(readFileSync(measurement, 'utf8')), manifest, source)
+  }
   let bytes = 0
   function checkFile(name, size, sha256) {
     const file = join(dirname(manifestPath), name)

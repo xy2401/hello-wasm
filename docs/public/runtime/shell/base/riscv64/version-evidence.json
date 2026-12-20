@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "runtimeId": "shell/base",
+  "source": "browser-c2w",
+  "browser": "Chromium 153.0.8010.12",
+  "capturedAt": "2026-12-20T05:29:31.817Z",
+  "manifestSha256": "b478ab3a06523e28ed2b0e07b74455a197536e694ce2fa717068dec98bb5a00a",
+  "command": "printf '\\nC2W_BEGIN\\n'; uname -m; busybox | head -n 1; printf 'C2W_END\\n'",
+  "sha256": "818f12ce32744752c89f0e8fcb248d4079505980272770e2a51b7d61f52dee27",
+  "stdout": "riscv64\nBusyBox v1.37.0 (2025-11-21 22:40:56 UTC) multi-call binary.",
+  "durationMs": 755
+}

@@ -64,18 +64,20 @@ container2wasm 保存的是可启动的 RISC-V 64 Linux 用户空间和容器文
 Hello Shell 的三个 container2wasm 页面与 V86 虚拟机页面分别从本站读取上述共享资产；教程、终端组件和实验素材继续由 Shell 管理。`base`、`multi` 使用 RISC-V 64，PowerShell 明确使用 AMD64，V86 使用 x86 硬件仿真，各架构之间没有自动回退。
 
 <!-- shell-runtime-size-report:start -->
-> 运行时实测报告：3/3 套物理资产，依据各目录 `manifest.json` 生成。
+> 运行时实测报告：3/3 套物理资产，依据各目录 `manifest.json` 和版本探测记录生成。
 
 | 运行时 / 架构 | 实际工具版本 | 原始 | gzip 下载 | 分片 | 下载 / 原始 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Alpine / ash / riscv64 | 历史资产：原清单未记录实际工具版本 | 54.3 MiB | 25.9 MiB | 6 | 47.8% |
-| 多 Shell / riscv64 | 历史资产：原清单未记录实际工具版本 | 153.4 MiB | 63.5 MiB | 16 | 41.4% |
-| PowerShell / amd64 | 历史资产：原清单未记录实际工具版本 | 287.8 MiB | 112.1 MiB | 29 | 38.9% |
+| Alpine / ash / riscv64 | BusyBox v1.37.0 | 54.3 MiB | 25.9 MiB | 6 | 47.8% |
+| 多 Shell / riscv64 | BusyBox v1.37.0 / GNU bash, version 5.2.37(1)-release / zsh 5.9 / fish, version 4.0.2 / Python 3.12.14 | 153.4 MiB | 63.5 MiB | 16 | 41.4% |
+| PowerShell / amd64 | PowerShell 7.5.4 | 287.8 MiB | 112.1 MiB | 29 | 38.9% |
 | **合计** | **3 套运行时** | **495.4 MiB** | **201.5 MiB** | **51** | **40.7%** |
 
-核对时间：2026-10-04。逐分片字节数与 SHA-256 以 manifest 为准。
+核对时间：2026-12-20。逐分片字节数与 SHA-256 以 manifest 为准。
 <!-- shell-runtime-size-report:end -->
 
-这批资产从 Hello Shell 的现有 gzip 分片迁入，未重新编译。清单保留原采集时间，`provenance` 记录旧清单摘要、完整 WASM 摘要和迁移时源码提交；该提交不代表原始构建提交。原清单未记录实际工具版本，因此不推定版本号。
+这批资产从 Hello Shell 的 gzip 分片迁入，原始清单和分片均保留。2026-12-20 在 Chromium 中重新校验完整 WASM 摘要后，分别启动三套运行时。前两套在终端里执行查询，PowerShell 通过 WASI 启动参数进入非交互模式并读取 `$PSVersionTable.PSVersion`。
+
+版本记录与清单摘要绑定。可查看 [Alpine / ash](/runtime/shell/base/riscv64/version-evidence.json)、[多 Shell](/runtime/shell/multi/riscv64/version-evidence.json) 和 [PowerShell](/runtime/shell/powershell/amd64/version-evidence.json) 的启动架构、查询命令、输出与测量日期。
 
 后续由 [build-shell-runtimes](https://github.com/xy2401/hello-wasm/actions/workflows/build-shell-runtimes.yml) 手动重建，可选择 `base`、`multi`、`powershell` 或 `all`，不会随 Lang 构建。工作流采集实际版本，验证分片后只回写 Shell 资产和本页；源码分支前移时停止发布并保留 Artifact。

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { inspectRuntime, runtimeTargets } from './runtime-inventory.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const shell = process.argv.includes('--shell')
@@ -16,6 +17,11 @@ for (const id of runtimeIds) {
   const manifestPath = path.join(runtimeRoot, id, arch, 'manifest.json')
   if (!fs.existsSync(manifestPath)) continue
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+  if (shell) {
+    const target = runtimeTargets({ family, shell: [id] })[0]
+    const { version } = inspectRuntime(root, target)
+    if (version) manifest.runtimeVersion = version
+  }
   const compressed = manifest.chunks.reduce((sum, chunk) => sum + chunk.compressedSize, 0)
   rows.push({ id, manifest, compressed })
 }
@@ -48,7 +54,7 @@ const totalChunks = rows.reduce((sum, row) => sum + row.manifest.chunks.length, 
 const marker = shell ? 'shell-runtime-size-report' : 'runtime-size-report'
 const body = [
   `<!-- ${marker}:start -->`,
-  `> 运行时实测报告：${rows.length}/${runtimeIds.length} 套物理资产，依据各目录 \`manifest.json\` 生成。`,
+  `> 运行时实测报告：${rows.length}/${runtimeIds.length} 套物理资产，依据各目录 \`manifest.json\`${shell ? ' 和版本探测记录' : ' '}生成。`,
   '',
   `| 运行时${shell ? ' / 架构' : ''} | 实际工具版本 | 原始 | gzip 下载 | 分片 | 下载 / 原始 |`,
   '| --- | --- | ---: | ---: | ---: | ---: |',

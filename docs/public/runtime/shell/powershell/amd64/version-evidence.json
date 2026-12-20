@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "runtimeId": "shell/powershell",
+  "source": "browser-c2w",
+  "browser": "Chromium 153.0.8010.12",
+  "capturedAt": "2026-12-20T05:45:47.575Z",
+  "manifestSha256": "35ec6cfe340a40bd4e933da39e89a9f235f9ae1179b752e354c2f1c7873cf062",
+  "command": "echo '';echo C2W_BEGIN;uname -m;'PowerShell '+$PSVersionTable.PSVersion;echo C2W_END",
+  "sha256": "c36c9e1a19185a4fc539f71eeb3ae64bfea74df8b41a8d71f166c1e19e2db972",
+  "stdout": "x86_64\n\u001b=PowerShell 7.5.4",
+  "durationMs": 121780
+}

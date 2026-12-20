@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "runtimeId": "shell/multi",
+  "source": "browser-c2w",
+  "browser": "Chromium 153.0.8010.12",
+  "capturedAt": "2026-12-20T05:29:34.460Z",
+  "manifestSha256": "5f98e68645e97bff53f12de86266403946b1ae2cd053c92f7d3ebff734798024",
+  "command": "printf '\\nC2W_BEGIN\\n'; uname -m; busybox | head -n 1; bash --version | head -n 1; zsh --version; fish --version; python3 --version; printf 'C2W_END\\n'",
+  "sha256": "edcae4bd6c701b04dc33fa887da8caece191cb181a93eae40f0d92217ebc6c4c",
+  "stdout": "riscv64\nBusyBox v1.37.0 (2025-11-21 22:40:56 UTC) multi-call binary.\nGNU bash, version 5.2.37(1)-release (riscv64-alpine-linux-musl)\nzsh 5.9 (riscv64-alpine-linux-musl)\nfish, version 4.0.2\nPython 3.12.14",
+  "durationMs": 1019
+}
